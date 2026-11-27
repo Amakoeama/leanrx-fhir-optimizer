@@ -44,3 +44,24 @@
 ## 4. Current Build Status & Next Action
 - **Completed:** GitHub repo `Amakoeama/leanrx-fhir-optimizer` initialized, pushed, and 360-degree pharmacist discovery requirements locked in.
 - **Active Step:** Write and run `services/ephemeral_vault/vault.py` (Piece 1: `_wipe_buffer` -> Piece 2: `EphemeralPhiVault` -> Piece 3: Test & Push).
+
+---
+
+## 5. Detailed Clinical Requirements & Edge Cases (Verbatim Engineering Specs)
+- **FR-1 (Stock-Out & NICU/Peds Vial Rounding Optimizer):**
+  - Epic auto-selects formulary vials for routine orders (e.g., Fosphenytoin `150 mg PE` -> `3 mL` from `2 mL` vials; `1,150 mg PE` -> `23 mL` from `10 mL` vials), but fails during **stock-outs** or **NICU/Peds non-batched concentrations** (e.g., peds ceftriaxone, IM ampicillin), costing **10–15 min/order** of manual recalculation.
+  - Must display patient **Age, Weight, Height, and Renal Function (`SCr`/`CrCl`)** right next to the rounding recommendation so pharmacists trust it immediately.
+- **FR-2 (IV Compounding & Dispensing Carousel Auto-Purge Bridge):**
+  - Once an IV label is printed, Epic does **not** alert the IV room on patient transfer or order discontinuation until bag scan. Similarly, discontinued orders fail to auto-purge from **automated dispensing carousels** and **MedKeeper / DoseEdge / BD Cato / Omnicell IVX** queues.
+  - LeanRx pushes an instant stop-alert and sends an auto-purge command via a vendor-agnostic `BaseCompoundingAdapter`.
+- **FR-3 (Multi-Dose Vial/Pen Mass Reconciliation):**
+  - Multi-dose items (e.g., `insulin aspart NovoLOG FlexPen 100 unit/mL`, 300 units total) are frequently lost on med-surg floors and re-requested after only `13 units` (`7 + 3 + 3`) were administered. LeanRx blocks premature redispense when `Dispensed_Units - MAR_Administered_Units > Threshold`.
+- **FR-4 (Pre-Verification Chart Readiness Gate, Duplicate Detection & External Fallback):**
+  - Flags missing chart prerequisites (**Weight, Height, Allergies, Baseline Labs**) before verification begins; aggregates **H&P, Admissions Med List, IV line access, Vitals (`BP/HR`)** onto one screen.
+  - Catches **25–30%** duplicate physician orders (`O(1)` RxNorm Hash Map + Interval Tree) and caches historical med lists when **Surescripts** fails (`NPI Not Found`).
+- **FR-5 (Zero-Fatigue Progressive Safety Flags & Opt-In TDM Lab Watchlists):**
+  - Compact visual risk badge with click-to-expand monograph/labs (`CBC`, `CMP`, `UA`, `QTc`, `ANC`, glucose trends) to prevent alert fatigue.
+  - **1-Click TDM Lab Subscriptions:** Alerts pharmacists the moment a specific ordered lab results—such as **Vancomycin trough, peak, or random levels**—even when normal or high (not just critically low).
+- **FR-6 (Oncology Multi-Day Encounter Cloner & 10% Policy Rounding):**
+  - For outpatient oncology clinics (~40 patients/day, ~200/week) without Epic Beacon: **Profile a multi-day chemo regimen once** and propagate across all daily encounters (`Day 1..N`), holding **MedKeeper** compounding release until morning-of `CBC`/`CMP`/`UA` pass.
+  - Applies configurable **<= 10% institutional downward dose-rounding** to nearest stock vial across infusion meds.
