@@ -41,10 +41,17 @@
 
 ---
 
-## 4. Current Build Status & Next Action
-- **Completed:** GitHub repo `Amakoeama/leanrx-fhir-optimizer` initialized, pushed, and 360-degree pharmacist discovery requirements locked in.
-- **Active Step:** Write and run `services/ephemeral_vault/vault.py` (Piece 1: `_wipe_buffer` -> Piece 2: `EphemeralPhiVault` -> Piece 3: Test & Push).
-
+#### 4. Current Build Status & Next Action (Updated Handoff)
+* **Completed & Pushed to `main` (`Amakoeama/leanrx-fhir-optimizer`):**
+  1. **Repo & Docs:** Folder structure (`services/{gateway,vial_optimizer,kill_switch_listener,ephemeral_vault,feedback_copilot}`, `synthetic_data/`, `docs/`, `frontend/`, `monitoring/`), `.gitignore`, `requirements.txt` (installed in `.venv`), and `docs/context_and_pitch.md`.
+  2. **`services/ephemeral_vault/vault.py`:** `_wipe_buffer` (`bytearray` + `ctypes.memset` RAM zeroing), `EphemeralPhiVault` (per-session `Fernet` crypto-shredding + SHA-256 hash-chained zero-PHI audit trail), synthetic test verified & pushed.
+  3. **`services/vial_optimizer/optimizer.py` (commit `7156b51`):** `VialStock`, `RoundingPolicyStrategy` (`StrictExactDoseStrategy` & `InstitutionalTenPercentDownStrategy`), `VialOptimizationResult`, and `VialOptimizer` (Bounded Knapsack DP solver with clinical context), synthetic test verified & pushed.
+  4. **`services/kill_switch_listener/purge_bridge.py` (commit `ac8fa2d`):** `KillSwitchTrigger`, `OrderStopEvent`, `PurgeDispatchResult`, `BaseCompoundingAdapter`, `CompoundingSystemAdapter` (MedKeeper/DoseEdge/BD Cato/Omnicell IVX), and `KillSwitchDispatcher` (Observer + `idempotency_key` deduplication), synthetic test verified & pushed.
+  5. **`services/gateway/app.py` (commit `98ddd25`):** FastAPI gateway exposing `/metrics` (zero-PHI Prometheus counters/histograms), `/internal-debug/vault-keys` (stealth honeypot), `/v1/optimize-vials`, `/v1/kill-switch/stop`, `/v1/vault/session`, and `/v1/vault/session/{session_id}/shred`, smoke-tested & pushed.
+* **Exact Stopping Point:**
+  * **`services/feedback_copilot/copilot.py` — Piece 1 saved locally (uncommitted):** Saved `FrontlineFeedbackItem` and `FeedbackClusterEngine` (lines 1–38), stopping right after `return clusters` at the end of `FeedbackClusterEngine.cluster_feedback`.
+* **Very Next Step:**
+  * Append **Piece 2** to `services/feedback_copilot/copilot.py` (clinical workflow helpers for multi-dose pen reconciliation, pre-verification chart readiness & duplicate detection, TDM lab watchlists, and oncology regimen encounter cloning), followed by **Piece 3** (synthetic test + commit/push `services/feedback_copilot/copilot.py`), then build the React demo UI (`frontend/`) and wire `monitoring/` + `README.md` / `docs/architecture.md`[cite: 1].
 ---
 
 ## 5. Detailed Clinical Requirements & Edge Cases (Verbatim Engineering Specs)
