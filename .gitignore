@@ -8,3 +8,5 @@ frontend/node_modules/
 frontend/dist/
 *.pyc
 dist/
+*_5173.log
+*_8010.log
