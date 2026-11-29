@@ -405,3 +405,54 @@ button {
   font-size: 0.78rem;
   text-transform: uppercase;
 }
+
+.login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: linear-gradient(135deg, #edf7f2 0%, #eef5fb 55%, #f3effb 100%);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border: 1px solid #cfe3da;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 12px 32px rgba(20, 35, 51, 0.08);
+}
+
+.role-chip-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.role-card-btn {
+  text-align: left;
+  background: #f5fbf8;
+  border: 1px solid #cfe3da;
+  color: #162621;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.role-card-btn.ops {
+  background: #eef5fb;
+  border-color: #c9dced;
+  color: #142333;
+}
+
+.locked-notice {
+  border-radius: 11px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px dashed #94a3b8;
+  color: #334155;
+  font-size: 0.86rem;
+  margin-bottom: 14px;
+}

@@ -6,6 +6,7 @@ const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8010";
 type PolicyMode = "strict_exact" | "institutional_10pct_down";
 type CareSetting = "Inpatient" | "Outpatient";
 type ActiveTab = "roi" | "safety" | "audit" | "roadmap";
+type UserRole = "clinical_pharmacist" | "pharmacy_ops_buyer";
 type Tone = "emerald" | "amber" | "crimson";
 
 interface VialSpec {
@@ -224,6 +225,11 @@ function nowStamp(): string {
 }
 
 export function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [userRole, setUserRole] = useState<UserRole>("clinical_pharmacist");
+  const [loginUser, setLoginUser] = useState<string>("rph.demo");
+  const [loginPass, setLoginPass] = useState<string>("clinical2026");
+  const [loginError, setLoginError] = useState<string>("");
   const [activeTab, setActiveTab] = useState<ActiveTab>("roi");
   const [careSetting, setCareSetting] = useState<CareSetting>("Inpatient");
   const [floorUnit, setFloorUnit] = useState<string>("Neuro ICU");
@@ -547,6 +553,110 @@ export function App() {
     pushLog("UX-SIGNAL", `1-click frontline feedback recorded: ${tag} (total: ${nextCount}).`);
   }
 
+  const isBuyerAuthorized = userRole === "pharmacy_ops_buyer";
+
+  function handleLoginSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const u = loginUser.trim().toLowerCase();
+    if ((u === "rph.demo" && loginPass === "clinical2026") || (u === "admin" && loginPass === "clinical2026")) {
+      setUserRole("clinical_pharmacist");
+      setIsAuthenticated(true);
+      setLoginError("");
+      pushLog("RBAC-AUTH", "Authenticated as Clinical Pharmacist (clinical dose & mg waste view).");
+      return;
+    }
+    if ((u === "ops.buyer" && loginPass === "pharmacy2026") || (u === "admin" && loginPass === "pharmacy2026")) {
+      setUserRole("pharmacy_ops_buyer");
+      setIsAuthenticated(true);
+      setLoginError("");
+      pushLog("RBAC-AUTH", "Authenticated as Pharmacy Ops / Buyer (acquisition cost & ROI unlocked).");
+      return;
+    }
+    setLoginError("Invalid demo credentials. Use one of the quick-fill role buttons below.");
+  }
+
+  function fillRoleCredentials(role: UserRole) {
+    setLoginError("");
+    if (role === "clinical_pharmacist") {
+      setLoginUser("rph.demo");
+      setLoginPass("clinical2026");
+    } else {
+      setLoginUser("ops.buyer");
+      setLoginPass("pharmacy2026");
+    }
+  }
+
+  const visibleMetrics = isBuyerAuthorized
+    ? summary.metrics
+    : summary.metrics.filter(
+        (m) => !m.label.toLowerCase().includes("cost") && !m.label.toLowerCase().includes("saved") && !m.label.toLowerCase().includes("roi")
+      );
+
+  if (!isAuthenticated) {
+    return (
+      <div className="login-wrap">
+        <div className="login-card">
+          <div className="pill-row" style={{ marginBottom: 10 }}>
+            <span className="pill pill-live">● LeanRx Enterprise Gateway</span>
+            <span className="pill">RBAC Demo Gate</span>
+          </div>
+          <h1 className="topbar-title" style={{ fontSize: "1.35rem" }}>
+            Hospital Pharmacy Sign-In
+          </h1>
+          <p className="topbar-sub">
+            Role-based access separates frontline clinical vial safety from restricted acquisition cost &amp; ROI analytics.
+          </p>
+
+          <div className="role-chip-grid">
+            <button
+              type="button"
+              className="role-card-btn"
+              onClick={() => fillRoleCredentials("clinical_pharmacist")}
+            >
+              <div style={{ fontSize: "0.75rem", opacity: 0.8 }}>Quick-Fill Role 1</div>
+              <div>Clinical Pharmacist</div>
+              <div style={{ fontSize: "0.74rem", fontWeight: 500, marginTop: 2 }}>Dose &amp; mg waste view</div>
+            </button>
+            <button
+              type="button"
+              className="role-card-btn ops"
+              onClick={() => fillRoleCredentials("pharmacy_ops_buyer")}
+            >
+              <div style={{ fontSize: "0.75rem", opacity: 0.8 }}>Quick-Fill Role 2</div>
+              <div>Pharmacy Ops / Buyer</div>
+              <div style={{ fontSize: "0.74rem", fontWeight: 500, marginTop: 2 }}>Unlocks $ cost &amp; ROI</div>
+            </button>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} style={{ display: "grid", gap: 12 }}>
+            <div className="field">
+              <label htmlFor="login-username">Hospital Staff ID</label>
+              <input
+                id="login-username"
+                type="text"
+                value={loginUser}
+                onChange={(e) => setLoginUser(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="login-password">Passcode</label>
+              <input
+                id="login-password"
+                type="password"
+                value={loginPass}
+                onChange={(e) => setLoginPass(e.target.value)}
+              />
+            </div>
+            {loginError && <div className="audit-note" style={{ marginBottom: 0 }}>{loginError}</div>}
+            <button type="submit" className="btn-primary">
+              Sign In to LeanRx Workspace
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   const maxDoseBar = Math.max(summary.orderedMg ?? 0, summary.deliveredMg ?? 0, 1);
   const availableUnits = LOCATION_TREE[careSetting];
 
@@ -560,10 +670,20 @@ export function App() {
               Cut hospital medication waste &amp; acquisition cost with deterministic vial optimization and zero-residue PHI safety
             </p>
           </div>
-          <div className="pill-row">
-            <span className="pill pill-live">● Gateway Online</span>
+          <div className="pill-row" style={{ alignItems: "center" }}>
+            <span className="pill pill-live">
+              ● {isBuyerAuthorized ? "Role: Ops / Buyer ($ ROI)" : "Role: Clinical Pharmacist"}
+            </span>
             <span className="pill">{careSetting} · {floorUnit}</span>
             <span className="pill">Zero Disk PHI</span>
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ padding: "5px 10px", fontSize: "0.78rem" }}
+              onClick={() => setIsAuthenticated(false)}
+            >
+              Switch Role
+            </button>
           </div>
         </header>
 
@@ -573,7 +693,7 @@ export function App() {
             className={`tab-btn ${activeTab === "roi" ? "active" : ""}`}
             onClick={() => setActiveTab("roi")}
           >
-            1. ROI &amp; Vial Studio
+            1. {isBuyerAuthorized ? "Vials & Acquisition ROI" : "Vial & Dose Studio"}
           </button>
           <button
             type="button"
@@ -756,16 +876,18 @@ export function App() {
                         {vial.vial_id} ({vial.concentration_mg_per_ml * vial.volume_ml} mg)
                       </div>
                       <div className="controls-grid" style={{ marginTop: 8, marginBottom: 0, gap: 8 }}>
-                        <div className="field">
-                          <label htmlFor={`cost-${vial.vial_id}`}>Unit Cost ($)</label>
-                          <input
-                            id={`cost-${vial.vial_id}`}
-                            type="number"
-                            step="1"
-                            value={vial.unit_cost_usd}
-                            onChange={(e) => updateVialField(idx, "unit_cost_usd", Number(e.target.value))}
-                          />
-                        </div>
+                        {isBuyerAuthorized && (
+                          <div className="field">
+                            <label htmlFor={`cost-${vial.vial_id}`}>Unit Cost ($)</label>
+                            <input
+                              id={`cost-${vial.vial_id}`}
+                              type="number"
+                              step="1"
+                              value={vial.unit_cost_usd}
+                              onChange={(e) => updateVialField(idx, "unit_cost_usd", Number(e.target.value))}
+                            />
+                          </div>
+                        )}
                         <div className="field">
                           <label htmlFor={`qty-${vial.vial_id}`}>Stock Qty</label>
                           <input
@@ -861,8 +983,14 @@ export function App() {
 
                 {summary.auditNote && <div className="audit-note">{summary.auditNote}</div>}
 
+                {!isBuyerAuthorized && (
+                  <div className="locked-notice">
+                    <strong>Clinical View Active:</strong> Drug waste (mg) and safe vial selection are shown for clinical care. Switch to the <strong>Pharmacy Ops / Buyer</strong> role to view contract unit pricing and annual dollar ROI.
+                  </div>
+                )}
+
                 <div className="kpi-grid">
-                  {summary.metrics.map((m) => (
+                  {visibleMetrics.map((m) => (
                     <div className={`kpi-box ${m.highlight ? "highlight-emerald" : ""}`} key={m.label}>
                       <div className="kpi-label">{m.label}</div>
                       <div className="kpi-value">{m.value}</div>
