@@ -278,7 +278,19 @@ export function App() {
     setInventory(drug.inventory.map((v) => ({ ...v })));
     setWeeklyOrders(drug.weeklyOrders);
     setOrderedDoseMg(patient.orderedDoseMg);
-    pushLog("LOCATION-ROSTER", `${patient.setting} / ${patient.floorUnit} -> ${patient.label} (${patient.weightKg} kg).`);
+    setSummary((prev) => ({
+      ...prev,
+      tone: "amber",
+      badge: `CONTEXT LOADED · ${patient.setting.toUpperCase()} · ${patient.floorUnit.toUpperCase()}`,
+      headline: `${patient.label} — ${drug.drugName} (${patient.orderedDoseMg} mg ordered; SCr ${patient.scrMgDl} mg/dL).`,
+      howItWorksNote: drug.howItSaves,
+      metrics: [
+        { label: "Location", value: `${patient.setting} · ${patient.floorUnit}` },
+        { label: "Patient Weight", value: `${patient.weightKg} kg` },
+        { label: "SCr / Age", value: `${patient.scrMgDl} mg/dL · ${patient.ageYears}y` },
+      ],
+    }));
+    pushLog("LOCATION-ROSTER", `${patient.setting} / ${patient.floorUnit} -> ${patient.label} (${patient.weightKg} kg, SCr ${patient.scrMgDl}).`);
   }
 
   function handleSettingChange(nextSetting: CareSetting) {
