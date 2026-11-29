@@ -5,6 +5,7 @@ const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8010";
 
 type PolicyMode = "strict_exact" | "institutional_10pct_down";
 type CareSetting = "Inpatient" | "Outpatient";
+type ActiveTab = "roi" | "safety" | "audit" | "roadmap";
 type Tone = "emerald" | "amber" | "crimson";
 
 interface VialSpec {
@@ -37,6 +38,8 @@ interface DrugPreset {
   defaultDose: number;
   weeklyOrders: number;
   howItSaves: string;
+  sayThis: string;
+  avoidSaying: string;
   inventory: VialSpec[];
 }
 
@@ -135,6 +138,10 @@ const DRUG_PRESETS: DrugPreset[] = [
     weeklyOrders: 18,
     howItSaves:
       "Matches standard stock vials within policy rules instead of opening extra partial vials or over-drawing wasted milligram volume.",
+    sayThis:
+      "Your care team selected standard stock vial sizes that match your safe treatment range and reviewed your labs before infusion.",
+    avoidSaying:
+      "Do not imply the doctor ordered the wrong dose or use dense milligram-rounding jargon that causes unnecessary worry.",
     inventory: [
       {
         vial_id: "SYN-VIAL-10ML",
@@ -163,6 +170,10 @@ const DRUG_PRESETS: DrugPreset[] = [
     weeklyOrders: 24,
     howItSaves:
       "Evaluates high-cost oncology vial combinations against institutional rounding policy to avoid unbillable leftover drug in opened vials.",
+    sayThis:
+      "We confirmed your infusion dose aligns with your oncology protocol and checked key lab values ahead of today's cycle.",
+    avoidSaying:
+      "Avoid saying 'we rounded your dose down to save money'—frame every adjustment around approved clinical protocols and safety.",
     inventory: [
       {
         vial_id: "ONC-PEM-100MG",
@@ -183,6 +194,10 @@ const DRUG_PRESETS: DrugPreset[] = [
     weeklyOrders: 15,
     howItSaves:
       "Combines larger and smaller stock vials deterministically so infusion pharmacies minimize drug waste and unit acquisition cost.",
+    sayThis:
+      "Your infusion is prepared using approved pharmacy stock sizes for your schedule, and we will walk through what to expect today.",
+    avoidSaying:
+      "Avoid technical vial-combination formulas or alarmist language about infusion reactions unless reviewing specific side effects.",
     inventory: [
       {
         vial_id: "ONC-RIT-500MG",
@@ -209,6 +224,7 @@ function nowStamp(): string {
 }
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>("roi");
   const [careSetting, setCareSetting] = useState<CareSetting>("Inpatient");
   const [floorUnit, setFloorUnit] = useState<string>("Neuro ICU");
 
@@ -246,7 +262,7 @@ export function App() {
   const activeDrug = DRUG_PRESETS.find((d) => d.id === selectedDrugId) ?? initialDrug;
   const query = featureQuery.trim().toLowerCase();
 
-  const matchesFeature = (keywords: string[]) =>
+  const matchesFilter = (keywords: string[]) =>
     !query || keywords.some((kw) => kw.toLowerCase().includes(query));
 
   const [summary, setSummary] = useState<SummaryView>({
@@ -535,367 +551,461 @@ export function App() {
   const availableUnits = LOCATION_TREE[careSetting];
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div>
-          <h1 className="topbar-title">LeanRx Clinical Pharmacy Copilot</h1>
-          <p className="topbar-sub">
-            Cut hospital medication waste &amp; acquisition cost with deterministic vial optimization and zero-residue PHI safety
-          </p>
-        </div>
-        <div className="pill-row">
-          <span className="pill pill-live">● Gateway Online</span>
-          <span className="pill">{careSetting} · {floorUnit}</span>
-          <span className="pill">Zero Disk PHI</span>
-        </div>
-      </header>
-
-      <section className="card" style={{ marginBottom: 16, padding: 14 }}>
-        <div
-          className="controls-grid"
-          style={{ marginBottom: 0, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}
-        >
-          <div className="field">
-            <label htmlFor="care-setting-select">Care Setting</label>
-            <select
-              id="care-setting-select"
-              value={careSetting}
-              onChange={(e) => handleSettingChange(e.target.value as CareSetting)}
-            >
-              <option value="Inpatient">Inpatient</option>
-              <option value="Outpatient">Outpatient</option>
-            </select>
+    <div className={`theme-${activeTab}`}>
+      <main className="app-shell">
+        <header className="topbar">
+          <div>
+            <h1 className="topbar-title">LeanRx Clinical Pharmacy Copilot</h1>
+            <p className="topbar-sub">
+              Cut hospital medication waste &amp; acquisition cost with deterministic vial optimization and zero-residue PHI safety
+            </p>
           </div>
-
-          <div className="field">
-            <label htmlFor="floor-unit-select">
-              {careSetting === "Inpatient" ? "Floor / Unit" : "Outpatient Clinic"}
-            </label>
-            <select
-              id="floor-unit-select"
-              value={floorUnit}
-              onChange={(e) => handleUnitChange(e.target.value)}
-            >
-              {availableUnits.map((unit) => (
-                <option key={unit} value={unit}>
-                  {unit}
-                </option>
-              ))}
-            </select>
+          <div className="pill-row">
+            <span className="pill pill-live">● Gateway Online</span>
+            <span className="pill">{careSetting} · {floorUnit}</span>
+            <span className="pill">Zero Disk PHI</span>
           </div>
+        </header>
 
-          <div className="field">
-            <label htmlFor="patient-select">Select Patient</label>
-            <select
-              id="patient-select"
-              value={activePatient.id}
-              onChange={(e) => handlePatientChange(e.target.value)}
-            >
-              {unitPatients.map((pt) => (
-                <option key={pt.id} value={pt.id}>
-                  {pt.label} ({pt.weightKg} kg)
-                </option>
-              ))}
-            </select>
-          </div>
+        <nav className="tab-bar" aria-label="Workspace Pages">
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "roi" ? "active" : ""}`}
+            onClick={() => setActiveTab("roi")}
+          >
+            1. ROI &amp; Vial Studio
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "safety" ? "active" : ""}`}
+            onClick={() => setActiveTab("safety")}
+          >
+            2. Safety &amp; Vault
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "audit" ? "active" : ""}`}
+            onClick={() => setActiveTab("audit")}
+          >
+            3. Audit &amp; Telemetry
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "roadmap" ? "active" : ""}`}
+            onClick={() => setActiveTab("roadmap")}
+          >
+            4. Roadmap &amp; Counseling
+          </button>
+        </nav>
 
-          <div className="field">
-            <label htmlFor="feature-search">Search Features</label>
-            <input
-              id="feature-search"
-              type="search"
-              placeholder="vials, roi, kill-switch, vault, log..."
-              value={featureQuery}
-              onChange={(e) => setFeatureQuery(e.target.value)}
-            />
-          </div>
-        </div>
-      </section>
-
-      <div className="grid-2">
-        {matchesFeature(["vial", "rounding", "optimize", "roi", "savings", "weight", "inventory", "cost", "dose"]) && (
-          <section className="card">
-            <div className="card-header">
-              <h2 className="card-title">1. Inventory Selection, Weight &amp; ROI</h2>
-              <span className="tag-badge">
-                {careSetting} · {floorUnit}
-              </span>
-            </div>
-
-            <div className="controls-grid">
-              <div className="field">
-                <label htmlFor="drug-select">Select Medication from Stock</label>
-                <select
-                  id="drug-select"
-                  value={selectedDrugId}
-                  onChange={(e) => handleDrugChange(e.target.value)}
-                >
-                  {DRUG_PRESETS.map((drug) => (
-                    <option key={drug.id} value={drug.id}>
-                      {drug.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="field">
-                <label htmlFor="weight-input">Patient Weight (kg)</label>
-                <input
-                  id="weight-input"
-                  type="number"
-                  step="0.5"
-                  value={weightKg}
-                  onChange={(e) => handleWeightChange(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="dose-input">Ordered Dose (mg)</label>
-                <input
-                  id="dose-input"
-                  type="number"
-                  value={orderedDoseMg}
-                  onChange={(e) => setOrderedDoseMg(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="policy-select">Rounding Policy</label>
-                <select
-                  id="policy-select"
-                  value={policy}
-                  onChange={(e) => setPolicy(e.target.value as PolicyMode)}
-                >
-                  <option value="institutional_10pct_down">Institutional &lt;=10% Downward Rounding</option>
-                  <option value="strict_exact">Strict Exact Dose</option>
-                </select>
-              </div>
-
-              <div className="field">
-                <label htmlFor="scr-input">Serum Creatinine SCr (mg/dL)</label>
-                <input
-                  id="scr-input"
-                  type="number"
-                  step="0.1"
-                  value={scrMgDl}
-                  onChange={(e) => setScrMgDl(Number(e.target.value))}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="weekly-orders-input">Hospital Orders / Week</label>
-                <input
-                  id="weekly-orders-input"
-                  type="number"
-                  value={weeklyOrders}
-                  onChange={(e) => setWeeklyOrders(Math.max(1, Number(e.target.value)))}
-                />
-              </div>
-            </div>
-
-            <div className="context-strip">
-              <span>Age: {ageYears}y</span>
-              <span>Wt: {weightKg} kg</span>
-              <span>Ht: {heightCm} cm</span>
-              <span>SCr: {scrMgDl} mg/dL</span>
-            </div>
-
-            <div className="controls-grid" style={{ marginBottom: 12 }}>
-              {inventory.map((vial, idx) => (
-                <div className="kpi-box" key={vial.vial_id}>
-                  <div className="kpi-label">
-                    {vial.vial_id} ({vial.concentration_mg_per_ml * vial.volume_ml} mg)
-                  </div>
-                  <div className="controls-grid" style={{ marginTop: 8, marginBottom: 0, gap: 8 }}>
-                    <div className="field">
-                      <label htmlFor={`cost-${vial.vial_id}`}>Unit Cost ($)</label>
-                      <input
-                        id={`cost-${vial.vial_id}`}
-                        type="number"
-                        step="1"
-                        value={vial.unit_cost_usd}
-                        onChange={(e) => updateVialField(idx, "unit_cost_usd", Number(e.target.value))}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor={`qty-${vial.vial_id}`}>Stock Qty</label>
-                      <input
-                        id={`qty-${vial.vial_id}`}
-                        type="number"
-                        step="1"
-                        value={vial.quantity_in_stock}
-                        onChange={(e) => updateVialField(idx, "quantity_in_stock", Number(e.target.value))}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="btn-group" style={{ alignItems: "center" }}>
-              <button className="btn-primary" onClick={runVialOptimization}>
-                Optimize Vials &amp; Show Savings
-              </button>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: "0.84rem",
-                  fontWeight: 600,
-                  color: "var(--muted)",
-                }}
+        <section className="card" style={{ padding: 14 }}>
+          <div
+            className="controls-grid"
+            style={{ marginBottom: 0, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}
+          >
+            <div className="field">
+              <label htmlFor="care-setting-select">Care Setting</label>
+              <select
+                id="care-setting-select"
+                value={careSetting}
+                onChange={(e) => handleSettingChange(e.target.value as CareSetting)}
               >
-                <input
-                  type="checkbox"
-                  checked={syncDoseWithWeight}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setSyncDoseWithWeight(checked);
-                    if (checked && weightKg > 0) {
-                      setOrderedDoseMg(Math.max(1, Math.round(weightKg * activeDrug.mgPerKgDefault)));
-                    }
-                  }}
-                />
-                Auto-scale dose ({activeDrug.mgPerKgDefault} mg/kg) when weight changes
-              </label>
-            </div>
-          </section>
-        )}
-
-        {matchesFeature(["kill-switch", "stop", "purge", "vault", "shred", "phi", "feedback", "tdm", "pnp", "safety"]) && (
-          <section className="card safety-card">
-            <div className="card-header">
-              <h2 className="card-title">2. Waste &amp; Risk Guardrails</h2>
-            </div>
-
-            <div className="btn-group" style={{ marginBottom: 16 }}>
-              <button className="btn-crimson" onClick={runKillSwitchDemo}>
-                Kill-Switch Stop + Retry
-              </button>
-              <button className="btn-emerald" onClick={runVaultCycleDemo}>
-                Volatile Vault + Crypto-Shred
-              </button>
+                <option value="Inpatient">Inpatient</option>
+                <option value="Outpatient">Outpatient</option>
+              </select>
             </div>
 
             <div className="field">
-              <label>1-Click Frontline Feedback (Zero Typing)</label>
-              <div className="btn-group">
-                <button className="btn-amber" onClick={() => sendOneClickFeedback("pnp_concentration_mismatch")}>
-                  Flag PnP Vial/Conc.
+              <label htmlFor="floor-unit-select">
+                {careSetting === "Inpatient" ? "Floor / Unit" : "Outpatient Clinic"}
+              </label>
+              <select
+                id="floor-unit-select"
+                value={floorUnit}
+                onChange={(e) => handleUnitChange(e.target.value)}
+              >
+                {availableUnits.map((unit) => (
+                  <option key={unit} value={unit}>
+                    {unit}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="patient-select">Select Patient</label>
+              <select
+                id="patient-select"
+                value={activePatient.id}
+                onChange={(e) => handlePatientChange(e.target.value)}
+              >
+                {unitPatients.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.label} ({pt.weightKg} kg)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="feature-search">Filter Items on View</label>
+              <input
+                id="feature-search"
+                type="search"
+                placeholder="vials, roi, vault, counseling, epic..."
+                value={featureQuery}
+                onChange={(e) => setFeatureQuery(e.target.value)}
+              />
+            </div>
+          </div>
+        </section>
+
+        {activeTab === "roi" && (
+          <>
+            {matchesFilter(["vial", "rounding", "optimize", "roi", "savings", "weight", "inventory", "cost", "dose"]) && (
+              <section className="card">
+                <div className="card-header">
+                  <h2 className="card-title">Inventory Selection, Patient Weight &amp; Acquisition Cost</h2>
+                  <span className="tag-badge">
+                    {careSetting} · {floorUnit}
+                  </span>
+                </div>
+
+                <div className="controls-grid">
+                  <div className="field">
+                    <label htmlFor="drug-select">Select Medication from Stock</label>
+                    <select
+                      id="drug-select"
+                      value={selectedDrugId}
+                      onChange={(e) => handleDrugChange(e.target.value)}
+                    >
+                      {DRUG_PRESETS.map((drug) => (
+                        <option key={drug.id} value={drug.id}>
+                          {drug.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="weight-input">Patient Weight (kg)</label>
+                    <input
+                      id="weight-input"
+                      type="number"
+                      step="0.5"
+                      value={weightKg}
+                      onChange={(e) => handleWeightChange(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="dose-input">Ordered Dose (mg)</label>
+                    <input
+                      id="dose-input"
+                      type="number"
+                      value={orderedDoseMg}
+                      onChange={(e) => setOrderedDoseMg(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="policy-select">Rounding Policy</label>
+                    <select
+                      id="policy-select"
+                      value={policy}
+                      onChange={(e) => setPolicy(e.target.value as PolicyMode)}
+                    >
+                      <option value="institutional_10pct_down">Institutional &lt;=10% Downward Rounding</option>
+                      <option value="strict_exact">Strict Exact Dose</option>
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="scr-input">Serum Creatinine SCr (mg/dL)</label>
+                    <input
+                      id="scr-input"
+                      type="number"
+                      step="0.1"
+                      value={scrMgDl}
+                      onChange={(e) => setScrMgDl(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="weekly-orders-input">Hospital Orders / Week</label>
+                    <input
+                      id="weekly-orders-input"
+                      type="number"
+                      value={weeklyOrders}
+                      onChange={(e) => setWeeklyOrders(Math.max(1, Number(e.target.value)))}
+                    />
+                  </div>
+                </div>
+
+                <div className="context-strip">
+                  <span>Age: {ageYears}y</span>
+                  <span>Wt: {weightKg} kg</span>
+                  <span>Ht: {heightCm} cm</span>
+                  <span>SCr: {scrMgDl} mg/dL</span>
+                </div>
+
+                <div className="controls-grid" style={{ marginBottom: 12 }}>
+                  {inventory.map((vial, idx) => (
+                    <div className="kpi-box" key={vial.vial_id}>
+                      <div className="kpi-label">
+                        {vial.vial_id} ({vial.concentration_mg_per_ml * vial.volume_ml} mg)
+                      </div>
+                      <div className="controls-grid" style={{ marginTop: 8, marginBottom: 0, gap: 8 }}>
+                        <div className="field">
+                          <label htmlFor={`cost-${vial.vial_id}`}>Unit Cost ($)</label>
+                          <input
+                            id={`cost-${vial.vial_id}`}
+                            type="number"
+                            step="1"
+                            value={vial.unit_cost_usd}
+                            onChange={(e) => updateVialField(idx, "unit_cost_usd", Number(e.target.value))}
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor={`qty-${vial.vial_id}`}>Stock Qty</label>
+                          <input
+                            id={`qty-${vial.vial_id}`}
+                            type="number"
+                            step="1"
+                            value={vial.quantity_in_stock}
+                            onChange={(e) => updateVialField(idx, "quantity_in_stock", Number(e.target.value))}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="btn-group" style={{ alignItems: "center" }}>
+                  <button className="btn-primary" onClick={runVialOptimization}>
+                    Optimize Vials &amp; Show Savings
+                  </button>
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: "0.84rem",
+                      fontWeight: 600,
+                      color: "var(--muted)",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={syncDoseWithWeight}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSyncDoseWithWeight(checked);
+                        if (checked && weightKg > 0) {
+                          setOrderedDoseMg(Math.max(1, Math.round(weightKg * activeDrug.mgPerKgDefault)));
+                        }
+                      }}
+                    />
+                    Auto-scale dose ({activeDrug.mgPerKgDefault} mg/kg) when weight changes
+                  </label>
+                </div>
+              </section>
+            )}
+
+            {matchesFilter(["outcome", "savings", "roi", "dose", "how"]) && (
+              <section className="card">
+                <div className="card-header">
+                  <h2 className="card-title">What LeanRx Does &amp; How It Saves Acquisition Cost</h2>
+                </div>
+
+                <div className={`status-banner ${summary.tone}`}>
+                  <div style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: "0.05em" }}>
+                    {summary.badge}
+                  </div>
+                  <div style={{ fontSize: "1rem", fontWeight: 700, marginTop: 4 }}>
+                    {summary.headline}
+                  </div>
+                  <div style={{ fontSize: "0.88rem", marginTop: 6 }}>
+                    <strong>How it saves money:</strong> {summary.howItWorksNote}
+                  </div>
+                </div>
+
+                {summary.orderedMg !== undefined && summary.deliveredMg !== undefined && (
+                  <div className="dose-bars">
+                    <div className="bar-row">
+                      <div className="bar-meta">
+                        <span>Ordered Dose</span>
+                        <span>{summary.orderedMg} mg</span>
+                      </div>
+                      <div className="bar-track">
+                        <div
+                          className="bar-fill-ordered"
+                          style={{ width: `${Math.round((summary.orderedMg / maxDoseBar) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="bar-row">
+                      <div className="bar-meta">
+                        <span>Optimized Smart Dispense</span>
+                        <span>{summary.deliveredMg} mg</span>
+                      </div>
+                      <div className="bar-track">
+                        <div
+                          className="bar-fill-optimized"
+                          style={{ width: `${Math.round((summary.deliveredMg / maxDoseBar) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {summary.auditNote && <div className="audit-note">{summary.auditNote}</div>}
+
+                <div className="kpi-grid">
+                  {summary.metrics.map((m) => (
+                    <div className={`kpi-box ${m.highlight ? "highlight-emerald" : ""}`} key={m.label}>
+                      <div className="kpi-label">{m.label}</div>
+                      <div className="kpi-value">{m.value}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {activeTab === "safety" && (
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Kill-Switch Stop-Purge, Ephemeral Vault &amp; Frontline Flags</h2>
+              <span className="tag-badge">Warm Sand Safety View</span>
+            </div>
+
+            {matchesFilter(["kill-switch", "stop", "purge", "vault", "shred", "phi"]) && (
+              <div className="btn-group" style={{ marginBottom: 16 }}>
+                <button className="btn-crimson" onClick={runKillSwitchDemo}>
+                  Kill-Switch Stop + Retry
                 </button>
-                <button className="btn-ghost" onClick={() => sendOneClickFeedback("opt_in_tdm_level")}>
-                  Flag TDM Lab Watchlist
+                <button className="btn-emerald" onClick={runVaultCycleDemo}>
+                  Volatile Vault + Crypto-Shred
                 </button>
               </div>
+            )}
+
+            {matchesFilter(["feedback", "tdm", "pnp", "safety"]) && (
+              <div className="field" style={{ marginBottom: 14 }}>
+                <label>1-Click Frontline Feedback (Zero Typing)</label>
+                <div className="btn-group">
+                  <button className="btn-amber" onClick={() => sendOneClickFeedback("pnp_concentration_mismatch")}>
+                    Flag PnP Vial/Conc.
+                  </button>
+                  <button className="btn-ghost" onClick={() => sendOneClickFeedback("opt_in_tdm_level")}>
+                    Flag TDM Lab Watchlist
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className={`status-banner ${summary.tone}`}>
+              <div style={{ fontSize: "0.78rem", fontWeight: 800 }}>{summary.badge}</div>
+              <div style={{ fontSize: "0.98rem", fontWeight: 700, marginTop: 4 }}>{summary.headline}</div>
             </div>
           </section>
         )}
-      </div>
 
-      {matchesFeature(["telemetry", "outcome", "savings", "roi", "json", "dose", "how"]) && (
-        <section className="card telemetry-card">
-          <div className="card-header">
-            <h2 className="card-title">What LeanRx Does &amp; How It Saves Acquisition Cost</h2>
-            <button
-              type="button"
-              className="btn-ghost"
-              style={{ minHeight: 34, padding: "4px 12px", fontSize: "0.8rem" }}
-              onClick={() => setShowRawJson((v) => !v)}
-            >
-              {showRawJson ? "Hide Raw JSON" : "Inspect Raw JSON"}
-            </button>
-          </div>
+        {activeTab === "audit" && (
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">Zero-PHI Operational Audit Trail &amp; Payload Inspector</h2>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setShowRawJson((v) => !v)}
+              >
+                {showRawJson ? "Hide Raw JSON" : "Inspect Raw JSON"}
+              </button>
+            </div>
 
-          <div className={`status-banner ${summary.tone}`}>
-            <div style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: "0.05em" }}>
-              {summary.badge}
-            </div>
-            <div style={{ fontSize: "1rem", fontWeight: 700, marginTop: 4 }}>
-              {summary.headline}
-            </div>
-            <div style={{ fontSize: "0.88rem", marginTop: 6, opacity: 0.95 }}>
-              <strong>How it saves money:</strong> {summary.howItWorksNote}
-            </div>
-          </div>
+            {matchesFilter(["audit", "log", "trail", "phi", "history", "events"]) && (
+              <table className="log-table" style={{ marginBottom: 14 }}>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Subsystem</th>
+                    <th>Event Summary</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.map((entry, idx) => (
+                    <tr key={`${entry.time}-${idx}`}>
+                      <td>{entry.time}</td>
+                      <td>
+                        <strong>{entry.channel}</strong>
+                      </td>
+                      <td>{entry.event}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
 
-          {summary.orderedMg !== undefined && summary.deliveredMg !== undefined && (
-            <div className="dose-bars">
-              <div className="bar-row">
-                <div className="bar-meta">
-                  <span>Ordered Dose</span>
-                  <span>{summary.orderedMg} mg</span>
-                </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill-ordered"
-                    style={{ width: `${Math.round((summary.orderedMg / maxDoseBar) * 100)}%` }}
-                  />
-                </div>
+            {showRawJson && (
+              <div className="json-box">
+                <pre>{output}</pre>
               </div>
-              <div className="bar-row">
-                <div className="bar-meta">
-                  <span>Optimized Smart Dispense</span>
-                  <span>{summary.deliveredMg} mg</span>
+            )}
+          </section>
+        )}
+
+        {activeTab === "roadmap" && (
+          <div className="grid-2">
+            {matchesFilter(["counseling", "patient", "say", "education", "copilot"]) && (
+              <section className="card">
+                <div className="card-header">
+                  <h2 className="card-title">Patient Counseling Guide ({activeDrug.drugName})</h2>
+                  <span className="tag-badge">Post-MVP Preview</span>
                 </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill-optimized"
-                    style={{ width: `${Math.round((summary.deliveredMg / maxDoseBar) * 100)}%` }}
-                  />
+                <div className="status-banner emerald">
+                  <strong>What to Say:</strong> {activeDrug.sayThis}
                 </div>
-              </div>
-            </div>
-          )}
+                <div className="audit-note">
+                  <strong>What Not to Say:</strong> {activeDrug.avoidSaying}
+                </div>
+              </section>
+            )}
 
-          {summary.auditNote && <div className="audit-note">{summary.auditNote}</div>}
-
-          <div className="kpi-grid">
-            {summary.metrics.map((m) => (
-              <div className={`kpi-box ${m.highlight ? "highlight-emerald" : ""}`} key={m.label}>
-                <div className="kpi-label">{m.label}</div>
-                <div className="kpi-value">{m.value}</div>
-              </div>
-            ))}
+            {matchesFilter(["epic", "fhir", "aws", "mobile", "app store", "android", "roadmap"]) && (
+              <section className="card">
+                <div className="card-header">
+                  <h2 className="card-title">Epic / FHIR R4 &amp; AWS + Mobile Roadmap</h2>
+                  <span className="tag-badge">Planned Phases</span>
+                </div>
+                <div className="kpi-grid" style={{ marginBottom: 0 }}>
+                  <div className="kpi-box">
+                    <div className="kpi-label">Epic / FHIR R4</div>
+                    <div className="kpi-value" style={{ fontSize: "0.95rem" }}>
+                      SMART on FHIR orders &amp; labs
+                    </div>
+                  </div>
+                  <div className="kpi-box">
+                    <div className="kpi-label">AWS Cloud</div>
+                    <div className="kpi-value" style={{ fontSize: "0.95rem" }}>
+                      API + volatile PHI isolation
+                    </div>
+                  </div>
+                  <div className="kpi-box">
+                    <div className="kpi-label">iOS &amp; Android</div>
+                    <div className="kpi-value" style={{ fontSize: "0.95rem" }}>
+                      Post-MVP mobile companion
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
           </div>
-
-          {showRawJson && (
-            <div className="json-box">
-              <pre>{output}</pre>
-            </div>
-          )}
-        </section>
-      )}
-
-      {matchesFeature(["audit", "log", "trail", "phi", "history", "events"]) && (
-        <section className="card log-card">
-          <div className="card-header">
-            <h2 className="card-title">Zero-PHI Operational Audit Trail</h2>
-            <span className="tag-badge">No Patient Identifiers Logged</span>
-          </div>
-          <table className="log-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Subsystem</th>
-                <th>Event Summary</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((entry, idx) => (
-                <tr key={`${entry.time}-${idx}`}>
-                  <td>{entry.time}</td>
-                  <td>
-                    <strong>{entry.channel}</strong>
-                  </td>
-                  <td>{entry.event}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </main>
+        )}
+      </main>
+    </div>
   );
 }
 
