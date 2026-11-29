@@ -4,6 +4,7 @@ import "./index.css";
 const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8010";
 
 type PolicyMode = "strict_exact" | "institutional_10pct_down";
+type CareSetting = "Inpatient" | "Outpatient";
 type Tone = "emerald" | "amber" | "crimson";
 
 interface VialSpec {
@@ -15,12 +16,27 @@ interface VialSpec {
   quantity_in_stock: number;
 }
 
+interface PatientProfile {
+  id: string;
+  label: string;
+  setting: CareSetting;
+  floorUnit: string;
+  ageYears: number;
+  weightKg: number;
+  heightCm: number;
+  scrMgDl: number;
+  recommendedDrugId: string;
+  orderedDoseMg: number;
+}
+
 interface DrugPreset {
   id: string;
   label: string;
-  unit: string;
+  drugName: string;
+  mgPerKgDefault: number;
   defaultDose: number;
   weeklyOrders: number;
+  howItSaves: string;
   inventory: VialSpec[];
 }
 
@@ -28,6 +44,7 @@ interface SummaryView {
   tone: Tone;
   badge: string;
   headline: string;
+  howItWorksNote: string;
   metrics: { label: string; value: string; highlight?: boolean }[];
   orderedMg?: number;
   deliveredMg?: number;
@@ -40,13 +57,84 @@ interface AuditEntry {
   event: string;
 }
 
+const LOCATION_TREE: Record<CareSetting, string[]> = {
+  Inpatient: ["NICU", "Med-Surg", "Neuro ICU"],
+  Outpatient: ["Outpatient Oncology Infusion"],
+};
+
+const PATIENT_PROFILES: PatientProfile[] = [
+  {
+    id: "PT-NICU-108",
+    label: "SYN-PT-108 · Neonatal Seizure",
+    setting: "Inpatient",
+    floorUnit: "NICU",
+    ageYears: 1,
+    weightKg: 8.4,
+    heightCm: 74,
+    scrMgDl: 0.4,
+    recommendedDrugId: "fosphenytoin",
+    orderedDoseMg: 125,
+  },
+  {
+    id: "PT-MS-501",
+    label: "SYN-PT-501 · Step-Down Care",
+    setting: "Inpatient",
+    floorUnit: "Med-Surg",
+    ageYears: 59,
+    weightKg: 72.0,
+    heightCm: 168,
+    scrMgDl: 1.0,
+    recommendedDrugId: "fosphenytoin",
+    orderedDoseMg: 1080,
+  },
+  {
+    id: "PT-NICU-309",
+    label: "SYN-PT-309 · Seizure Load",
+    setting: "Inpatient",
+    floorUnit: "Neuro ICU",
+    ageYears: 54,
+    weightKg: 76.5,
+    heightCm: 172,
+    scrMgDl: 1.1,
+    recommendedDrugId: "fosphenytoin",
+    orderedDoseMg: 1150,
+  },
+  {
+    id: "PT-ONC-104",
+    label: "SYN-PT-104 · Cycle 3 Infusion",
+    setting: "Outpatient",
+    floorUnit: "Outpatient Oncology Infusion",
+    ageYears: 49,
+    weightKg: 68.0,
+    heightCm: 165,
+    scrMgDl: 0.9,
+    recommendedDrugId: "pembrolizumab",
+    orderedDoseMg: 190,
+  },
+  {
+    id: "PT-ONC-218",
+    label: "SYN-PT-218 · B-Cell Protocol",
+    setting: "Outpatient",
+    floorUnit: "Outpatient Oncology Infusion",
+    ageYears: 67,
+    weightKg: 81.5,
+    heightCm: 170,
+    scrMgDl: 1.2,
+    recommendedDrugId: "rituximab",
+    orderedDoseMg: 680,
+  },
+];
+
 const DRUG_PRESETS: DrugPreset[] = [
   {
     id: "fosphenytoin",
     label: "Fosphenytoin Sodium (50 mg/mL)",
-    unit: "Inpatient Central / Neuro ICU",
+    drugName: "Fosphenytoin Sodium",
+    mgPerKgDefault: 15,
     defaultDose: 1150,
     weeklyOrders: 18,
+    howItSaves:
+      "Matches standard stock vials within policy rules instead of opening extra partial vials or over-drawing wasted milligram volume.",
     inventory: [
       {
         vial_id: "SYN-VIAL-10ML",
@@ -69,9 +157,12 @@ const DRUG_PRESETS: DrugPreset[] = [
   {
     id: "pembrolizumab",
     label: "Pembrolizumab Oncology (25 mg/mL)",
-    unit: "Outpatient Oncology Infusion",
+    drugName: "Pembrolizumab",
+    mgPerKgDefault: 2,
     defaultDose: 190,
     weeklyOrders: 24,
+    howItSaves:
+      "Evaluates high-cost oncology vial combinations against institutional rounding policy to avoid unbillable leftover drug in opened vials.",
     inventory: [
       {
         vial_id: "ONC-PEM-100MG",
@@ -86,9 +177,12 @@ const DRUG_PRESETS: DrugPreset[] = [
   {
     id: "rituximab",
     label: "Rituximab Infusion (10 mg/mL)",
-    unit: "Outpatient Oncology Infusion",
+    drugName: "Rituximab",
+    mgPerKgDefault: 8.8,
     defaultDose: 680,
     weeklyOrders: 15,
+    howItSaves:
+      "Combines larger and smaller stock vials deterministically so infusion pharmacies minimize drug waste and unit acquisition cost.",
     inventory: [
       {
         vial_id: "ONC-RIT-500MG",
@@ -110,38 +204,60 @@ const DRUG_PRESETS: DrugPreset[] = [
   },
 ];
 
-const CLINICAL_CONTEXT = {
-  age_years: 54,
-  weight_kg: 76.5,
-  height_cm: 172,
-  scr_mg_dl: 1.1,
-};
-
 function nowStamp(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 export function App() {
-  const [selectedDrugId, setSelectedDrugId] = useState<string>("fosphenytoin");
-  const activeDrug = DRUG_PRESETS.find((d) => d.id === selectedDrugId) ?? DRUG_PRESETS[0];
+  const [careSetting, setCareSetting] = useState<CareSetting>("Inpatient");
+  const [floorUnit, setFloorUnit] = useState<string>("Neuro ICU");
 
-  const [orderedDoseMg, setOrderedDoseMg] = useState<number>(activeDrug.defaultDose);
+  const unitPatients = PATIENT_PROFILES.filter(
+    (p) => p.setting === careSetting && p.floorUnit === floorUnit
+  );
+  const [selectedPatientId, setSelectedPatientId] = useState<string>("PT-NICU-309");
+  const activePatient =
+    PATIENT_PROFILES.find((p) => p.id === selectedPatientId) ??
+    unitPatients[0] ??
+    PATIENT_PROFILES[0];
+
+  const [selectedDrugId, setSelectedDrugId] = useState<string>(activePatient.recommendedDrugId);
+  const initialDrug =
+    DRUG_PRESETS.find((d) => d.id === activePatient.recommendedDrugId) ?? DRUG_PRESETS[0];
+
+  const [inventory, setInventory] = useState<VialSpec[]>(initialDrug.inventory);
+  const [weightKg, setWeightKg] = useState<number>(activePatient.weightKg);
+  const [ageYears, setAgeYears] = useState<number>(activePatient.ageYears);
+  const [heightCm, setHeightCm] = useState<number>(activePatient.heightCm);
+  const [scrMgDl, setScrMgDl] = useState<number>(activePatient.scrMgDl);
+  const [weeklyOrders, setWeeklyOrders] = useState<number>(initialDrug.weeklyOrders);
+  const [syncDoseWithWeight, setSyncDoseWithWeight] = useState<boolean>(false);
+  const [orderedDoseMg, setOrderedDoseMg] = useState<number>(activePatient.orderedDoseMg);
   const [policy, setPolicy] = useState<PolicyMode>("institutional_10pct_down");
-  const [output, setOutput] = useState<string>("Ready for synthetic clinical simulation.");
+  const [featureQuery, setFeatureQuery] = useState<string>("");
+
+  const [output, setOutput] = useState<string>("Ready for synthetic clinical & cost-savings simulation.");
   const [feedbackCount, setFeedbackCount] = useState<number>(0);
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
   const [logs, setLogs] = useState<AuditEntry[]>([
     { time: nowStamp(), channel: "FHIR-GATEWAY", event: "Connected to FastAPI microservice; zero PHI persisted to disk." },
   ]);
 
+  const activeDrug = DRUG_PRESETS.find((d) => d.id === selectedDrugId) ?? initialDrug;
+  const query = featureQuery.trim().toLowerCase();
+
+  const matchesFeature = (keywords: string[]) =>
+    !query || keywords.some((kw) => kw.toLowerCase().includes(query));
+
   const [summary, setSummary] = useState<SummaryView>({
     tone: "amber",
-    badge: "READY · VOLATILE RAM SESSION",
-    headline: "Select a formulary drug, ordered dose, and rounding policy to evaluate acquisition savings.",
+    badge: "READY · ACQUISITION COST & WASTE ENGINE",
+    headline: "Choose a setting and floor/unit, pick a patient, adjust weight or vials, and evaluate savings.",
+    howItWorksNote: initialDrug.howItSaves,
     metrics: [
-      { label: "Care Unit", value: activeDrug.unit },
+      { label: "Location", value: `${activePatient.setting} · ${activePatient.floorUnit}` },
+      { label: "Patient Weight", value: `${activePatient.weightKg} kg` },
       { label: "Active Policy", value: "institutional_10pct_down" },
-      { label: "Frontline Flags", value: "0" },
     ],
   });
 
@@ -149,23 +265,97 @@ export function App() {
     setLogs((prev) => [{ time: nowStamp(), channel, event }, ...prev.slice(0, 6)]);
   }
 
+  function applyPatientSelection(patient: PatientProfile) {
+    setCareSetting(patient.setting);
+    setFloorUnit(patient.floorUnit);
+    setSelectedPatientId(patient.id);
+    setWeightKg(patient.weightKg);
+    setAgeYears(patient.ageYears);
+    setHeightCm(patient.heightCm);
+    setScrMgDl(patient.scrMgDl);
+    setSelectedDrugId(patient.recommendedDrugId);
+    const drug = DRUG_PRESETS.find((d) => d.id === patient.recommendedDrugId) ?? DRUG_PRESETS[0];
+    setInventory(drug.inventory.map((v) => ({ ...v })));
+    setWeeklyOrders(drug.weeklyOrders);
+    setOrderedDoseMg(patient.orderedDoseMg);
+    pushLog("LOCATION-ROSTER", `${patient.setting} / ${patient.floorUnit} -> ${patient.label} (${patient.weightKg} kg).`);
+  }
+
+  function handleSettingChange(nextSetting: CareSetting) {
+    setCareSetting(nextSetting);
+    const defaultUnit = LOCATION_TREE[nextSetting][0];
+    setFloorUnit(defaultUnit);
+    const nextPatient = PATIENT_PROFILES.find(
+      (p) => p.setting === nextSetting && p.floorUnit === defaultUnit
+    );
+    if (nextPatient) {
+      applyPatientSelection(nextPatient);
+    }
+  }
+
+  function handleUnitChange(nextUnit: string) {
+    setFloorUnit(nextUnit);
+    const nextPatient = PATIENT_PROFILES.find(
+      (p) => p.setting === careSetting && p.floorUnit === nextUnit
+    );
+    if (nextPatient) {
+      applyPatientSelection(nextPatient);
+    }
+  }
+
+  function handlePatientChange(nextId: string) {
+    const found = PATIENT_PROFILES.find((p) => p.id === nextId);
+    if (found) {
+      applyPatientSelection(found);
+    }
+  }
+
   function handleDrugChange(nextId: string) {
     setSelectedDrugId(nextId);
     const found = DRUG_PRESETS.find((d) => d.id === nextId);
     if (found) {
-      setOrderedDoseMg(found.defaultDose);
+      setInventory(found.inventory.map((v) => ({ ...v })));
+      setWeeklyOrders(found.weeklyOrders);
+      const nextDose = syncDoseWithWeight
+        ? Math.max(1, Math.round(weightKg * found.mgPerKgDefault))
+        : found.defaultDose;
+      setOrderedDoseMg(nextDose);
+      setSummary((prev) => ({
+        ...prev,
+        howItWorksNote: found.howItSaves,
+      }));
     }
   }
 
+  function handleWeightChange(nextWeight: number) {
+    setWeightKg(nextWeight);
+    if (syncDoseWithWeight && nextWeight > 0) {
+      setOrderedDoseMg(Math.max(1, Math.round(nextWeight * activeDrug.mgPerKgDefault)));
+    }
+  }
+
+  function updateVialField(index: number, field: "unit_cost_usd" | "quantity_in_stock", val: number) {
+    setInventory((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, [field]: Math.max(0, val) } : item))
+    );
+  }
+
   async function runVialOptimization() {
+    const clinicalContext = {
+      age_years: ageYears,
+      weight_kg: weightKg,
+      height_cm: heightCm,
+      scr_mg_dl: scrMgDl,
+    };
+
     const res = await fetch(`${API_BASE}/v1/optimize-vials`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ordered_dose_mg: orderedDoseMg,
         policy,
-        inventory: activeDrug.inventory,
-        clinical_context: CLINICAL_CONTEXT,
+        inventory,
+        clinical_context: clinicalContext,
       }),
     });
     const data = await res.json();
@@ -177,47 +367,47 @@ export function App() {
       const deliveredMg = Number(opt.delivered_dose_mg ?? orderedDoseMg);
       const optCost = Number(opt.total_cost_usd ?? 0);
 
-      // Baseline unrounded cost if an extra smallest vial would otherwise be opened
-      const smallestVial = [...activeDrug.inventory].sort((a, b) => a.unit_cost_usd - b.unit_cost_usd)[0];
+      const smallestVial = [...inventory].sort((a, b) => a.unit_cost_usd - b.unit_cost_usd)[0];
       const baselineCost =
         policy === "institutional_10pct_down" && deliveredMg < orderedDoseMg && smallestVial
           ? optCost + smallestVial.unit_cost_usd
           : optCost;
       const savedPerOrder = Math.max(0, baselineCost - optCost);
-      const annualizedSavings = savedPerOrder * activeDrug.weeklyOrders * 52;
+      const annualizedSavings = savedPerOrder * weeklyOrders * 52;
 
       setSummary({
         tone: wasteMg === 0 ? "emerald" : "amber",
         badge: wasteMg === 0 ? "ZERO WASTE · ACQUISITION ROI CAPTURED" : "OPTIMIZED · PARTIAL VIAL VARIANCE",
-        headline: `${opt.vial_summary ?? "Vial plan ready"} — delivers ${deliveredMg} mg for ${orderedDoseMg} mg ordered.`,
+        headline: `${opt.vial_summary ?? "Vial plan ready"} — delivers ${deliveredMg} mg for ${orderedDoseMg} mg ordered (${careSetting} · ${floorUnit}, ${weightKg} kg).`,
+        howItWorksNote: activeDrug.howItSaves,
         orderedMg: orderedDoseMg,
         deliveredMg,
         metrics: [
           { label: "Drug Waste", value: `${wasteMg} mg`, highlight: wasteMg === 0 },
-          { label: "Vial Cost", value: `$${optCost.toFixed(2)}` },
+          { label: "Optimized Cost", value: `$${optCost.toFixed(2)}` },
           { label: "Saved / Order", value: `$${savedPerOrder.toFixed(2)}`, highlight: savedPerOrder > 0 },
           { label: "Est. Annual ROI", value: `$${annualizedSavings.toLocaleString()}`, highlight: annualizedSavings > 0 },
         ],
       });
       pushLog(
         "VIAL-OPT",
-        `${activeDrug.label}: ${orderedDoseMg} mg -> ${deliveredMg} mg (${policy}), waste ${wasteMg} mg, cost $${optCost.toFixed(2)}.`
+        `${careSetting} / ${floorUnit} · ${activeDrug.drugName} (${weightKg} kg): ${orderedDoseMg} mg -> ${deliveredMg} mg (${policy}), cost $${optCost.toFixed(2)}.`
       );
     } else {
       setSummary({
         tone: "crimson",
         badge: "MANUAL PHARMACIST REVIEW REQUIRED",
-        headline: `Ordered dose (${orderedDoseMg} mg) exceeded automated ${policy} vial boundaries.`,
+        headline: `Ordered dose (${orderedDoseMg} mg) fell outside automated ${policy} vial rules for ${weightKg} kg patient.`,
+        howItWorksNote: activeDrug.howItSaves,
         orderedMg: orderedDoseMg,
-        auditNote:
-          "Clinical Policy Guardrail: Deterministic rounding boundary blocked automatic substitution. Verify patient SCr (1.1 mg/dL), body weight (76.5 kg), and stock vial split before manual override.",
+        auditNote: `Clinical Policy Guardrail: Deterministic vial policy required human pharmacist review. Verify weight (${weightKg} kg), SCr (${scrMgDl} mg/dL), and stock vials before override.`,
         metrics: [
           { label: "Ordered Dose", value: `${orderedDoseMg} mg` },
+          { label: "Patient Weight", value: `${weightKg} kg` },
           { label: "Policy Gate", value: policy },
-          { label: "Override Mode", value: "Pharmacist Sign-Off" },
         ],
       });
-      pushLog("SAFETY-GATE", `Manual review triggered for ${activeDrug.label} at ${orderedDoseMg} mg (${policy}).`);
+      pushLog("SAFETY-GATE", `Manual review triggered for ${activeDrug.drugName} at ${orderedDoseMg} mg (${policy}).`);
     }
   }
 
@@ -225,7 +415,7 @@ export function App() {
     const payload = {
       idempotency_key: "idem-ui-ord-7701-v1",
       order_id: "SYN-ORD-7701",
-      patient_token: "SYN-PT-309",
+      patient_token: activePatient.id,
       trigger: "order_discontinued",
       label_already_printed: true,
       target_systems: ["MedKeeper", "DoseEdge"],
@@ -247,8 +437,10 @@ export function App() {
     const count = Array.isArray(firstJson?.results) ? firstJson.results.length : 0;
     setSummary({
       tone: "crimson",
-      badge: "KILL-SWITCH HALT · AUTO-PURGE DISPATCHED",
-      headline: "Post-label discontinuation pushed to IV compounding queues; duplicate retry safely ignored.",
+      badge: "KILL-SWITCH HALT · PREVENTED COMPOUNDING WASTE",
+      headline: "Discontinued order purged from compounding queues before expensive drug preparation finished.",
+      howItWorksNote:
+        "Stopping discontinued or transferred orders early prevents wasted IV bags and expensive drug lots from being compounded and discarded.",
       metrics: [
         { label: "Target Order", value: "SYN-ORD-7701" },
         { label: "Systems Purged", value: `${count} (MedKeeper, DoseEdge)` },
@@ -266,8 +458,9 @@ export function App() {
         pharmacist_id: "SYN-RPH-01",
         order_id: "SYN-ORD-7701",
         phi_payload: {
-          patient_token: "SYN-PT-309",
-          scr_mg_dl: 1.1,
+          patient_token: activePatient.id,
+          scr_mg_dl: scrMgDl,
+          weight_kg: weightKg,
           note: "Volatile RAM session only",
         },
       }),
@@ -284,7 +477,9 @@ export function App() {
     setSummary({
       tone: "emerald",
       badge: `${created.status ?? "VOLATILE_RAM"} → ${shredded.status ?? "CRYPTO_SHREDDED"}`,
-      headline: "Ephemeral PHI session processed strictly in volatile RAM and cryptographically wiped.",
+      headline: "Ephemeral PHI session stayed in volatile RAM and was cryptographically shredded on completion.",
+      howItWorksNote:
+        "Keeps patient context in volatile memory only during active evaluation and shreds session material immediately—reducing compliance overhead.",
       metrics: [
         { label: "Initial State", value: created.status ?? "ACTIVE_IN_VOLATILE_RAM" },
         { label: "Final State", value: shredded.status ?? "CRYPTO_SHREDDED", highlight: true },
@@ -313,6 +508,8 @@ export function App() {
       tone: "amber",
       badge: "1-CLICK FRONTLINE SIGNAL CAPTURED",
       headline: `Logged "${tag}" with zero typing friction for pharmacy workflow analytics.`,
+      howItWorksNote:
+        "Captures frontline pharmacist/tech friction in one click so pharmacy leaders see recurring vial or lab bottlenecks without slow free-text forms.",
       metrics: [
         { label: "Signal Tag", value: tag },
         { label: "Session Count", value: `${nextCount}` },
@@ -323,6 +520,7 @@ export function App() {
   }
 
   const maxDoseBar = Math.max(summary.orderedMg ?? 0, summary.deliveredMg ?? 0, 1);
+  const availableUnits = LOCATION_TREE[careSetting];
 
   return (
     <main className="app-shell">
@@ -330,199 +528,361 @@ export function App() {
         <div>
           <h1 className="topbar-title">LeanRx Clinical Pharmacy Copilot</h1>
           <p className="topbar-sub">
-            SMART on FHIR side-panel for hospital medication acquisition savings &amp; zero-residue PHI safety
+            Cut hospital medication waste &amp; acquisition cost with deterministic vial optimization and zero-residue PHI safety
           </p>
         </div>
         <div className="pill-row">
           <span className="pill pill-live">● Gateway Online</span>
-          <span className="pill">Browser + Mobile</span>
+          <span className="pill">{careSetting} · {floorUnit}</span>
           <span className="pill">Zero Disk PHI</span>
         </div>
       </header>
 
-      <div className="grid-2">
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">1. Vial Rounding &amp; Acquisition ROI</h2>
-            <span className="tag-badge">{activeDrug.unit}</span>
-          </div>
-
-          <div className="context-strip">
-            <span>Age: {CLINICAL_CONTEXT.age_years}y</span>
-            <span>Wt: {CLINICAL_CONTEXT.weight_kg} kg</span>
-            <span>Ht: {CLINICAL_CONTEXT.height_cm} cm</span>
-            <span>SCr: {CLINICAL_CONTEXT.scr_mg_dl} mg/dL</span>
-          </div>
-
-          <div className="controls-grid">
-            <div className="field">
-              <label htmlFor="drug-select">Formulary Medication</label>
-              <select
-                id="drug-select"
-                value={selectedDrugId}
-                onChange={(e) => handleDrugChange(e.target.value)}
-              >
-                {DRUG_PRESETS.map((drug) => (
-                  <option key={drug.id} value={drug.id}>
-                    {drug.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="dose-input">Ordered Dose (mg)</label>
-              <input
-                id="dose-input"
-                type="number"
-                value={orderedDoseMg}
-                onChange={(e) => setOrderedDoseMg(Number(e.target.value))}
-              />
-            </div>
-
-            <div className="field" style={{ gridColumn: "1 / -1" }}>
-              <label htmlFor="policy-select">Institutional Rounding Policy</label>
-              <select
-                id="policy-select"
-                value={policy}
-                onChange={(e) => setPolicy(e.target.value as PolicyMode)}
-              >
-                <option value="institutional_10pct_down">Institutional &lt;=10% Downward Rounding (ASCO/HOPA)</option>
-                <option value="strict_exact">Strict Exact Dose (Zero Rounding)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="btn-group">
-            <button className="btn-primary" onClick={runVialOptimization}>
-              Optimize Vials &amp; Calculate ROI
-            </button>
-          </div>
-        </section>
-
-        <section className="card safety-card">
-          <div className="card-header">
-            <h2 className="card-title">2. IV Safety &amp; Frontline Signals</h2>
-          </div>
-
-          <div className="btn-group" style={{ marginBottom: 16 }}>
-            <button className="btn-crimson" onClick={runKillSwitchDemo}>
-              Kill-Switch Stop + Retry
-            </button>
-            <button className="btn-emerald" onClick={runVaultCycleDemo}>
-              Volatile Vault + Crypto-Shred
-            </button>
+      <section className="card" style={{ marginBottom: 16, padding: 14 }}>
+        <div
+          className="controls-grid"
+          style={{ marginBottom: 0, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}
+        >
+          <div className="field">
+            <label htmlFor="care-setting-select">Care Setting</label>
+            <select
+              id="care-setting-select"
+              value={careSetting}
+              onChange={(e) => handleSettingChange(e.target.value as CareSetting)}
+            >
+              <option value="Inpatient">Inpatient</option>
+              <option value="Outpatient">Outpatient</option>
+            </select>
           </div>
 
           <div className="field">
-            <label>1-Click Frontline Feedback (Zero Typing)</label>
-            <div className="btn-group">
-              <button className="btn-amber" onClick={() => sendOneClickFeedback("pnp_concentration_mismatch")}>
-                Flag PnP Vial/Conc.
+            <label htmlFor="floor-unit-select">
+              {careSetting === "Inpatient" ? "Floor / Unit" : "Outpatient Clinic"}
+            </label>
+            <select
+              id="floor-unit-select"
+              value={floorUnit}
+              onChange={(e) => handleUnitChange(e.target.value)}
+            >
+              {availableUnits.map((unit) => (
+                <option key={unit} value={unit}>
+                  {unit}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="patient-select">Select Patient</label>
+            <select
+              id="patient-select"
+              value={activePatient.id}
+              onChange={(e) => handlePatientChange(e.target.value)}
+            >
+              {unitPatients.map((pt) => (
+                <option key={pt.id} value={pt.id}>
+                  {pt.label} ({pt.weightKg} kg)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="feature-search">Search Features</label>
+            <input
+              id="feature-search"
+              type="search"
+              placeholder="vials, roi, kill-switch, vault, log..."
+              value={featureQuery}
+              onChange={(e) => setFeatureQuery(e.target.value)}
+            />
+          </div>
+        </div>
+      </section>
+
+      <div className="grid-2">
+        {matchesFeature(["vial", "rounding", "optimize", "roi", "savings", "weight", "inventory", "cost", "dose"]) && (
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">1. Inventory Selection, Weight &amp; ROI</h2>
+              <span className="tag-badge">
+                {careSetting} · {floorUnit}
+              </span>
+            </div>
+
+            <div className="controls-grid">
+              <div className="field">
+                <label htmlFor="drug-select">Select Medication from Stock</label>
+                <select
+                  id="drug-select"
+                  value={selectedDrugId}
+                  onChange={(e) => handleDrugChange(e.target.value)}
+                >
+                  {DRUG_PRESETS.map((drug) => (
+                    <option key={drug.id} value={drug.id}>
+                      {drug.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="weight-input">Patient Weight (kg)</label>
+                <input
+                  id="weight-input"
+                  type="number"
+                  step="0.5"
+                  value={weightKg}
+                  onChange={(e) => handleWeightChange(Number(e.target.value))}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="dose-input">Ordered Dose (mg)</label>
+                <input
+                  id="dose-input"
+                  type="number"
+                  value={orderedDoseMg}
+                  onChange={(e) => setOrderedDoseMg(Number(e.target.value))}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="policy-select">Rounding Policy</label>
+                <select
+                  id="policy-select"
+                  value={policy}
+                  onChange={(e) => setPolicy(e.target.value as PolicyMode)}
+                >
+                  <option value="institutional_10pct_down">Institutional &lt;=10% Downward Rounding</option>
+                  <option value="strict_exact">Strict Exact Dose</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="scr-input">Serum Creatinine SCr (mg/dL)</label>
+                <input
+                  id="scr-input"
+                  type="number"
+                  step="0.1"
+                  value={scrMgDl}
+                  onChange={(e) => setScrMgDl(Number(e.target.value))}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="weekly-orders-input">Hospital Orders / Week</label>
+                <input
+                  id="weekly-orders-input"
+                  type="number"
+                  value={weeklyOrders}
+                  onChange={(e) => setWeeklyOrders(Math.max(1, Number(e.target.value)))}
+                />
+              </div>
+            </div>
+
+            <div className="context-strip">
+              <span>Age: {ageYears}y</span>
+              <span>Wt: {weightKg} kg</span>
+              <span>Ht: {heightCm} cm</span>
+              <span>SCr: {scrMgDl} mg/dL</span>
+            </div>
+
+            <div className="controls-grid" style={{ marginBottom: 12 }}>
+              {inventory.map((vial, idx) => (
+                <div className="kpi-box" key={vial.vial_id}>
+                  <div className="kpi-label">
+                    {vial.vial_id} ({vial.concentration_mg_per_ml * vial.volume_ml} mg)
+                  </div>
+                  <div className="controls-grid" style={{ marginTop: 8, marginBottom: 0, gap: 8 }}>
+                    <div className="field">
+                      <label htmlFor={`cost-${vial.vial_id}`}>Unit Cost ($)</label>
+                      <input
+                        id={`cost-${vial.vial_id}`}
+                        type="number"
+                        step="1"
+                        value={vial.unit_cost_usd}
+                        onChange={(e) => updateVialField(idx, "unit_cost_usd", Number(e.target.value))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`qty-${vial.vial_id}`}>Stock Qty</label>
+                      <input
+                        id={`qty-${vial.vial_id}`}
+                        type="number"
+                        step="1"
+                        value={vial.quantity_in_stock}
+                        onChange={(e) => updateVialField(idx, "quantity_in_stock", Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="btn-group" style={{ alignItems: "center" }}>
+              <button className="btn-primary" onClick={runVialOptimization}>
+                Optimize Vials &amp; Show Savings
               </button>
-              <button className="btn-ghost" onClick={() => sendOneClickFeedback("opt_in_tdm_level")}>
-                Flag TDM Lab Watchlist
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: "0.84rem",
+                  fontWeight: 600,
+                  color: "var(--muted)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={syncDoseWithWeight}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSyncDoseWithWeight(checked);
+                    if (checked && weightKg > 0) {
+                      setOrderedDoseMg(Math.max(1, Math.round(weightKg * activeDrug.mgPerKgDefault)));
+                    }
+                  }}
+                />
+                Auto-scale dose ({activeDrug.mgPerKgDefault} mg/kg) when weight changes
+              </label>
+            </div>
+          </section>
+        )}
+
+        {matchesFeature(["kill-switch", "stop", "purge", "vault", "shred", "phi", "feedback", "tdm", "pnp", "safety"]) && (
+          <section className="card safety-card">
+            <div className="card-header">
+              <h2 className="card-title">2. Waste &amp; Risk Guardrails</h2>
+            </div>
+
+            <div className="btn-group" style={{ marginBottom: 16 }}>
+              <button className="btn-crimson" onClick={runKillSwitchDemo}>
+                Kill-Switch Stop + Retry
+              </button>
+              <button className="btn-emerald" onClick={runVaultCycleDemo}>
+                Volatile Vault + Crypto-Shred
               </button>
             </div>
-          </div>
-        </section>
+
+            <div className="field">
+              <label>1-Click Frontline Feedback (Zero Typing)</label>
+              <div className="btn-group">
+                <button className="btn-amber" onClick={() => sendOneClickFeedback("pnp_concentration_mismatch")}>
+                  Flag PnP Vial/Conc.
+                </button>
+                <button className="btn-ghost" onClick={() => sendOneClickFeedback("opt_in_tdm_level")}>
+                  Flag TDM Lab Watchlist
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
       </div>
 
-      <section className="card telemetry-card">
-        <div className="card-header">
-          <h2 className="card-title">Live Telemetry &amp; Clinical Outcome</h2>
-          <button
-            type="button"
-            className="btn-ghost"
-            style={{ minHeight: 34, padding: "4px 12px", fontSize: "0.8rem" }}
-            onClick={() => setShowRawJson((v) => !v)}
-          >
-            {showRawJson ? "Hide Raw JSON" : "Inspect Raw JSON"}
-          </button>
-        </div>
-
-        <div className={`status-banner ${summary.tone}`}>
-          <div style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: "0.05em" }}>
-            {summary.badge}
+      {matchesFeature(["telemetry", "outcome", "savings", "roi", "json", "dose", "how"]) && (
+        <section className="card telemetry-card">
+          <div className="card-header">
+            <h2 className="card-title">What LeanRx Does &amp; How It Saves Acquisition Cost</h2>
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ minHeight: 34, padding: "4px 12px", fontSize: "0.8rem" }}
+              onClick={() => setShowRawJson((v) => !v)}
+            >
+              {showRawJson ? "Hide Raw JSON" : "Inspect Raw JSON"}
+            </button>
           </div>
-          <div style={{ fontSize: "1rem", fontWeight: 700, marginTop: 4 }}>
-            {summary.headline}
-          </div>
-        </div>
 
-        {summary.orderedMg !== undefined && summary.deliveredMg !== undefined && (
-          <div className="dose-bars">
-            <div className="bar-row">
-              <div className="bar-meta">
-                <span>Original EHR Ordered Dose</span>
-                <span>{summary.orderedMg} mg</span>
-              </div>
-              <div className="bar-track">
-                <div
-                  className="bar-fill-ordered"
-                  style={{ width: `${Math.round((summary.orderedMg / maxDoseBar) * 100)}%` }}
-                />
-              </div>
+          <div className={`status-banner ${summary.tone}`}>
+            <div style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: "0.05em" }}>
+              {summary.badge}
             </div>
-            <div className="bar-row">
-              <div className="bar-meta">
-                <span>Optimized Smart Dispense</span>
-                <span>{summary.deliveredMg} mg</span>
-              </div>
-              <div className="bar-track">
-                <div
-                  className="bar-fill-optimized"
-                  style={{ width: `${Math.round((summary.deliveredMg / maxDoseBar) * 100)}%` }}
-                />
-              </div>
+            <div style={{ fontSize: "1rem", fontWeight: 700, marginTop: 4 }}>
+              {summary.headline}
+            </div>
+            <div style={{ fontSize: "0.88rem", marginTop: 6, opacity: 0.95 }}>
+              <strong>How it saves money:</strong> {summary.howItWorksNote}
             </div>
           </div>
-        )}
 
-        {summary.auditNote && <div className="audit-note">{summary.auditNote}</div>}
-
-        <div className="kpi-grid">
-          {summary.metrics.map((m) => (
-            <div className={`kpi-box ${m.highlight ? "highlight-emerald" : ""}`} key={m.label}>
-              <div className="kpi-label">{m.label}</div>
-              <div className="kpi-value">{m.value}</div>
+          {summary.orderedMg !== undefined && summary.deliveredMg !== undefined && (
+            <div className="dose-bars">
+              <div className="bar-row">
+                <div className="bar-meta">
+                  <span>Ordered Dose</span>
+                  <span>{summary.orderedMg} mg</span>
+                </div>
+                <div className="bar-track">
+                  <div
+                    className="bar-fill-ordered"
+                    style={{ width: `${Math.round((summary.orderedMg / maxDoseBar) * 100)}%` }}
+                  />
+                </div>
+              </div>
+              <div className="bar-row">
+                <div className="bar-meta">
+                  <span>Optimized Smart Dispense</span>
+                  <span>{summary.deliveredMg} mg</span>
+                </div>
+                <div className="bar-track">
+                  <div
+                    className="bar-fill-optimized"
+                    style={{ width: `${Math.round((summary.deliveredMg / maxDoseBar) * 100)}%` }}
+                  />
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
+          )}
 
-        {showRawJson && (
-          <div className="json-box">
-            <pre>{output}</pre>
-          </div>
-        )}
-      </section>
+          {summary.auditNote && <div className="audit-note">{summary.auditNote}</div>}
 
-      <section className="card log-card">
-        <div className="card-header">
-          <h2 className="card-title">Zero-PHI Operational Audit Trail</h2>
-          <span className="tag-badge">No Patient Identifiers Logged</span>
-        </div>
-        <table className="log-table">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Subsystem</th>
-              <th>Event Summary</th>
-            </tr>
-          </thead>
-          <tbody>
-            {logs.map((entry, idx) => (
-              <tr key={`${entry.time}-${idx}`}>
-                <td>{entry.time}</td>
-                <td>
-                  <strong>{entry.channel}</strong>
-                </td>
-                <td>{entry.event}</td>
-              </tr>
+          <div className="kpi-grid">
+            {summary.metrics.map((m) => (
+              <div className={`kpi-box ${m.highlight ? "highlight-emerald" : ""}`} key={m.label}>
+                <div className="kpi-label">{m.label}</div>
+                <div className="kpi-value">{m.value}</div>
+              </div>
             ))}
-          </tbody>
-        </table>
-      </section>
+          </div>
+
+          {showRawJson && (
+            <div className="json-box">
+              <pre>{output}</pre>
+            </div>
+          )}
+        </section>
+      )}
+
+      {matchesFeature(["audit", "log", "trail", "phi", "history", "events"]) && (
+        <section className="card log-card">
+          <div className="card-header">
+            <h2 className="card-title">Zero-PHI Operational Audit Trail</h2>
+            <span className="tag-badge">No Patient Identifiers Logged</span>
+          </div>
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Subsystem</th>
+                <th>Event Summary</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((entry, idx) => (
+                <tr key={`${entry.time}-${idx}`}>
+                  <td>{entry.time}</td>
+                  <td>
+                    <strong>{entry.channel}</strong>
+                  </td>
+                  <td>{entry.event}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
     </main>
   );
 }
