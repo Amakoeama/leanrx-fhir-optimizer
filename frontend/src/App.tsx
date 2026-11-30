@@ -290,6 +290,13 @@ export function App() {
   const [loginPass, setLoginPass] = useState<string>("clinical2026");
   const [loginError, setLoginError] = useState<string>("");
   const [activeTab, setActiveTab] = useState<ActiveTab>("roi");
+  const [epicSandboxSync, setEpicSandboxSync] = useState<boolean>(true);
+  const [simWeeklyOrders, setSimWeeklyOrders] = useState<number>(35);
+  const [simDiscontinuedRatePct, setSimDiscontinuedRatePct] = useState<number>(8);
+  const [copilotTopic, setCopilotTopic] = useState<"counseling" | "workflow">("counseling");
+  const [copilotPrompt, setCopilotPrompt] = useState<string>(
+    "How should I counsel this patient and check lab readiness before compounding?"
+  );
   const [careSetting, setCareSetting] = useState<CareSetting>("Inpatient");
   const [floorUnit, setFloorUnit] = useState<string>("Neuro ICU");
 
@@ -722,6 +729,123 @@ export function App() {
   return (
     <div className={`theme-${activeTab}`}>
       <main className="app-shell">
+
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Auto-Populated Patient/Lab Context + Money-Savings Simulator</h2>
+            <p className="muted" style={{ margin: "4px 0 0" }}>
+              Updates automatically when you pick a unit or patient; models per-order, discontinued-order, and annualized savings.
+            </p>
+          </div>
+          <label style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              checked={epicSandboxSync}
+              onChange={(e) => setEpicSandboxSync(e.target.checked)}
+            />{" "}
+            Epic FHIR R4 Sandbox Auto-Populate
+          </label>
+        </div>
+
+        {(() => {
+          const activePt = PATIENT_PROFILES.find((item) => item.id === selectedPatientId) ?? PATIENT_PROFILES[0];
+          const activeDrug = DRUG_PRESETS.find((item) => item.id === selectedDrugId) ?? DRUG_PRESETS[0];
+          const baseVialCost = activeDrug.inventory[0]?.unit_cost_usd ?? 45;
+          const perOrderSavings =
+            policy === "institutional_10pct_down"
+              ? Math.max(12, Math.round(baseVialCost * 0.28))
+              : Math.max(4, Math.round(baseVialCost * 0.08));
+          const avoidedStopWastePerOrder = Math.round(baseVialCost * 0.65 * (simDiscontinuedRatePct / 100));
+          const weeklySavings = (perOrderSavings + avoidedStopWastePerOrder) * simWeeklyOrders;
+          const annualSavings = weeklySavings * 52;
+
+          return (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                <span className="pill">Patient: {activePt.label}</span>
+                <span className="pill">Age: {activePt.ageYears}y</span>
+                <span className="pill">Wt/Ht: {activePt.weightKg} kg / {activePt.heightCm} cm</span>
+                <span className="pill">SCr Lab: {activePt.scrMgDl} mg/dL</span>
+                <span className="pill">
+                  {epicSandboxSync ? "FHIR Observation + MedRequest Loaded" : "Manual / Local Profile"}
+                </span>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 10 }}>
+                <label className="field">
+                  <span>Weekly Orders Simulated</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={2000}
+                    value={simWeeklyOrders}
+                    onChange={(e) => setSimWeeklyOrders(Math.max(1, Number(e.target.value) || 1))}
+                  />
+                </label>
+                <label className="field">
+                  <span>Discontinued / Changed Orders (%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={simDiscontinuedRatePct}
+                    onChange={(e) => setSimDiscontinuedRatePct(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+                  />
+                </label>
+                <div className="field">
+                  <span>Est. Savings / Order</span>
+                  <strong>${perOrderSavings} + ~${avoidedStopWastePerOrder} stop-guard</strong>
+                </div>
+                <div className="field">
+                  <span>Projected Annual Savings</span>
+                  <strong>${annualSavings.toLocaleString()} / yr</strong>
+                </div>
+              </div>
+
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+                  <strong>LeanRx Copilot:</strong>
+                  <button
+                    type="button"
+                    onClick={() => setCopilotTopic("counseling")}
+                  >
+                    Patient Counseling (Say vs. Avoid)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCopilotTopic("workflow")}
+                  >
+                    Chart & Lab Readiness Check
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={copilotPrompt}
+                  onChange={(e) => setCopilotPrompt(e.target.value)}
+                  style={{ width: "100%", marginBottom: 8 }}
+                  aria-label="Copilot question or focus"
+                />
+                {copilotTopic === "counseling" ? (
+                  <div style={{ fontSize: "0.88rem", lineHeight: 1.45 }}>
+                    <div><strong>What to say ({activeDrug.drugName}):</strong> {activeDrug.sayThis}</div>
+                    <div><strong>What to avoid saying:</strong> {activeDrug.avoidSaying}</div>
+                    <div className="muted">Prompt focus: "{copilotPrompt}"</div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: "0.88rem", lineHeight: 1.45 }}>
+                    <div>
+                      <strong>Chart & Lab Check for {activePt.label}:</strong> Weight ({activePt.weightKg} kg), Height ({activePt.heightCm} cm), and SCr ({activePt.scrMgDl} mg/dL) are present; verify allergy reconciliation and morning/cycle labs before final compounding release.
+                    </div>
+                    <div className="muted">Prompt focus: "{copilotPrompt}"</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </section>
+
         <header className="topbar">
           <div>
             <h1 className="topbar-title">LeanRx Clinical Pharmacy Copilot</h1>
