@@ -44,6 +44,7 @@ interface DrugPreset {
   inventory: VialSpec[];
 }
 
+
 interface SummaryView {
   tone: Tone;
   badge: string;
@@ -62,11 +63,69 @@ interface AuditEntry {
 }
 
 const LOCATION_TREE: Record<CareSetting, string[]> = {
-  Inpatient: ["NICU", "Med-Surg", "Neuro ICU"],
-  Outpatient: ["Outpatient Oncology Infusion"],
+  Inpatient: [
+    "NICU",
+    "Med-Surg",
+    "Neuro ICU",
+    "Pediatrics",
+    "Surgical ICU",
+    "Emergency",
+  ],
+  Outpatient: [
+    "Outpatient Oncology Infusion",
+    "Ambulatory Infusion Clinic",
+  ],
 };
 
 const PATIENT_PROFILES: PatientProfile[] = [
+  {
+    id: "pt-peds-104",
+    label: "SYN-PT-104 (Pediatrics · 18.4 kg)",
+    setting: "Inpatient",
+    floorUnit: "Pediatrics",
+    ageYears: 6,
+    weightKg: 18.4,
+    heightCm: 114,
+    scrMgDl: 0.4,
+    recommendedDrugId: "fosphenytoin",
+    orderedDoseMg: 190,
+  },
+  {
+    id: "pt-sicu-402",
+    label: "SYN-PT-402 (Surgical ICU · 84.0 kg)",
+    setting: "Inpatient",
+    floorUnit: "Surgical ICU",
+    ageYears: 58,
+    weightKg: 84.0,
+    heightCm: 176,
+    scrMgDl: 1.0,
+    recommendedDrugId: "pembrolizumab",
+    orderedDoseMg: 460,
+  },
+  {
+    id: "pt-ed-501",
+    label: "SYN-PT-501 (Emergency · 74.5 kg)",
+    setting: "Inpatient",
+    floorUnit: "Emergency",
+    ageYears: 44,
+    weightKg: 74.5,
+    heightCm: 170,
+    scrMgDl: 0.9,
+    recommendedDrugId: "fosphenytoin",
+    orderedDoseMg: 380,
+  },
+  {
+    id: "pt-amb-601",
+    label: "SYN-PT-601 (Ambulatory Infusion · 68.0 kg)",
+    setting: "Outpatient",
+    floorUnit: "Ambulatory Infusion Clinic",
+    ageYears: 61,
+    weightKg: 68.0,
+    heightCm: 165,
+    scrMgDl: 0.85,
+    recommendedDrugId: "pembrolizumab",
+    orderedDoseMg: 340,
+  },
   {
     id: "PT-NICU-108",
     label: "SYN-PT-108 · Neonatal Seizure",
